@@ -1,30 +1,110 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { INITIAL_PROSPECTS } from './data';
+import { isFirebaseConfigured } from './lib/firebase';
+import { getLeads, seedLeads, syncLeads } from './services/firestore';
 
-const STORAGE_KEY = 'prysm_prospects';
+async function fetchLeadsFromFirestore() {
+  let leads = await getLeads();
+  if (leads.length === 0) {
+    await seedLeads(INITIAL_PROSPECTS);
+    leads = await getLeads();
+  }
+  return leads;
+}
 
 export function usePersistedProspects() {
-  const [prospects, setProspects] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // fall through to defaults
+  const [prospects, setProspectsState] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const loadLeads = useCallback(async () => {
+    if (!isFirebaseConfigured) {
+      setProspectsState(INITIAL_PROSPECTS);
+      setError('Firebase is not configured. Copy .env.example to .env and add your project credentials.');
+      setLoading(false);
+      return;
     }
-    return INITIAL_PROSPECTS;
-  });
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const leads = await fetchLeadsFromFirestore();
+      setProspectsState(leads);
+    } catch (err) {
+      setError(err.message || 'Failed to load leads from Firestore.');
+      setProspectsState(INITIAL_PROSPECTS);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prospects));
-  }, [prospects]);
+    let cancelled = false;
 
-  const resetProspects = () => {
-    setProspects(INITIAL_PROSPECTS);
-    localStorage.removeItem(STORAGE_KEY);
-  };
+    async function init() {
+      if (!isFirebaseConfigured) {
+        if (!cancelled) {
+          setProspectsState(INITIAL_PROSPECTS);
+          setError('Firebase is not configured. Copy .env.example to .env and add your project credentials.');
+          setLoading(false);
+        }
+        return;
+      }
 
-  return { prospects, setProspects, resetProspects };
+      try {
+        const leads = await fetchLeadsFromFirestore();
+        if (!cancelled) {
+          setProspectsState(leads);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load leads from Firestore.');
+          setProspectsState(INITIAL_PROSPECTS);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    init();
+    return () => { cancelled = true; };
+  }, []);
+
+  const setProspects = useCallback((updater) => {
+    setProspectsState(prev => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+
+      if (isFirebaseConfigured) {
+        syncLeads(prev, next).catch(err => {
+          setError(err.message || 'Failed to save leads to Firestore.');
+        });
+      }
+
+      return next;
+    });
+  }, []);
+
+  const resetProspects = useCallback(async () => {
+    if (!isFirebaseConfigured) {
+      setProspectsState(INITIAL_PROSPECTS);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      await seedLeads(INITIAL_PROSPECTS);
+      const leads = await getLeads();
+      setProspectsState(leads);
+    } catch (err) {
+      setError(err.message || 'Failed to reset leads in Firestore.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { prospects, setProspects, resetProspects, loading, error, refreshLeads: loadLeads };
 }

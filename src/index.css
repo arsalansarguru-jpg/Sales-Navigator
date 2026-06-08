@@ -71,6 +71,32 @@ body {
   background: var(--text-dark);
 }
 
+/* Firestore loading & error states */
+.firestore-loading-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  padding: 60px 30px;
+}
+
+.firestore-status-banner {
+  margin: 0 30px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.firestore-status-banner.error {
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: var(--accent-crimson);
+}
+
 /* Dashboard Container */
 .app-container {
   display: flex;

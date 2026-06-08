@@ -13,7 +13,7 @@ import { Sparkles, CheckCircle, TrendingUp, DollarSign, ShieldAlert } from 'luci
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const { prospects, setProspects } = usePersistedProspects();
+  const { prospects, setProspects, loading, error } = usePersistedProspects();
 
   const [activeFullRunProspect, setActiveFullRunProspect] = useState(null);
   const [fullRunStep, setFullRunStep] = useState(0);
@@ -328,7 +328,20 @@ export default function App() {
           </div>
         </header>
 
-        {renderActiveView()}
+        {error && (
+          <div className="firestore-status-banner error">
+            <span>{error}</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="firestore-loading-state">
+            <span className="status-dot"></span>
+            <span>Syncing leads from Firestore...</span>
+          </div>
+        ) : (
+          renderActiveView()
+        )}
 
         {activeFullRunProspect && (
           <div className="full-run-overlay">

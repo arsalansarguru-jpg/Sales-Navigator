@@ -10,23 +10,49 @@ AI-powered B2B and B2C sales outreach dashboard for **Prysm Algo** — targeting
 - **Outlook Drafts Hub** — Review fluff-free emails under 100 words with rule compliance checks
 - **Zoom Calendar** — Schedule discovery calls and log proposal outcomes
 - **API Integrations** — Connect Make.com/Zapier webhooks for live CRM, email, and Zoom automation
-
-## Sales Rules Engine
-
-1. **Company Custom Hook** — Every email references the target company
-2. **Pre-Research First** — AI dossier before drafting outreach
-3. **Under 100 Words** — No fluff phrases allowed
-4. **5-Touch Sequences** — Full follow-up cadence generated at once
-5. **Next Action Guidance** — Every step suggests what to do next
+- **Firebase Firestore** — Persistent `leads` collection replaces browser localStorage
 
 ## Quick Start
 
 ```bash
 npm install
+cp .env.example .env
+# Add your Firebase credentials to .env
 npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173)
+
+## Firebase Firestore Setup
+
+1. Create a project at [Firebase Console](https://console.firebase.google.com)
+2. Enable **Firestore Database** (start in test mode for development)
+3. Register a **Web app** and copy the config values
+4. Paste them into `.env`:
+
+```env
+VITE_FIREBASE_API_KEY=...
+VITE_FIREBASE_AUTH_DOMAIN=...
+VITE_FIREBASE_PROJECT_ID=...
+VITE_FIREBASE_STORAGE_BUCKET=...
+VITE_FIREBASE_MESSAGING_SENDER_ID=...
+VITE_FIREBASE_APP_ID=...
+```
+
+5. Restart the dev server — leads auto-seed into the `leads` collection on first load
+
+### Firestore Collection
+
+| Collection | Document ID | Contents |
+|---|---|---|
+| `leads` | Lead `id` (e.g. `"1"`) | Full prospect object (name, company, status, research, outreach, etc.) |
+
+### Service Functions (`src/services/firestore.js`)
+
+- `getLeads()` — fetch all leads
+- `createLead(lead)` — add a new lead
+- `updateLead(id, data)` — update lead fields
+- `deleteLead(id)` — remove a lead
 
 ## Production Webhooks
 
@@ -55,5 +81,5 @@ npm run preview
 ## Tech Stack
 
 - React 19 + Vite 8
+- Firebase Firestore
 - Lucide React icons
-- LocalStorage persistence for pipeline state
