@@ -1,11 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Send, Terminal, Play, BookOpen, User, RefreshCw, HelpCircle } from 'lucide-react';
-import { 
-  performResearch, 
-  generateOutreach, 
-  generateFollowUpSequence, 
-  getNextAction,
-  COMPETITORS
+import { useState, useRef, useEffect } from 'react';
+import { Send, Terminal, Play, HelpCircle } from 'lucide-react';
+import {
+  performResearch,
+  generateOutreach,
+  generateFollowUpSequence,
 } from '../data';
 
 export default function ChatConsole({ prospects, setProspects, triggerFullRun }) {
@@ -108,7 +106,7 @@ export default function ChatConsole({ prospects, setProspects, triggerFullRun })
       // Rule 2 check: pre-research must be executed
       setTimeout(() => {
         const research = prospect.research || performResearch(prospect);
-        const sequence = generateFollowUpSequence(prospect, research);
+        const sequence = generateFollowUpSequence(prospect);
 
         // Update state to log sequence
         setProspects(prev => prev.map(p => p.id === prospect.id ? { 
@@ -209,9 +207,8 @@ ${outreach.body}
 
     // DEFAULT CHAT CONVERSATION (behaves according to sales rules)
     setTimeout(() => {
-      // Create a brief reply under 100 words, no fluff, custom references
       const lower = query.toLowerCase();
-      let reply = "";
+      let reply;
       if (lower.includes('competitor') || lower.includes('korvato') || lower.includes('gem algo')) {
         reply = `Prysm dominates Korvato and Gem Algo by having true skin in the game. Korvato drains capital with a 2% yearly management charge even if they run negative. Gem Algo hits investors with a $5,000 upfront setup invoice.\n\nOur $0 setup, 100% performance-only pricing structures remove all capital barriers for HNWI wealth allocators in USA, UK, and India.`;
       } else if (lower.includes('pricing') || lower.includes('fees') || lower.includes('cost')) {

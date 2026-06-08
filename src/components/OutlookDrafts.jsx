@@ -1,127 +1,154 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Mail, 
-  AlertTriangle, 
-  CheckCircle, 
-  Send, 
-  Layers, 
+import { useState } from 'react';
+import {
+  Mail,
+  AlertTriangle,
+  CheckCircle,
+  Send,
+  Layers,
   Sparkles,
-  Edit2,
-  Trash2
+  Trash2,
 } from 'lucide-react';
-import { getNextAction } from '../data';
-
+import { fireWebhook } from '../webhooks';
+import { isPendingDraft } from '../data';
 export default function OutlookDrafts({ prospects, setProspects }) {
   const [selectedLeadId, setSelectedLeadId] = useState('');
-  const [activeTouchIndex, setActiveTouchIndex] = useState(0); // For sequences
-  const [composerSubject, setComposerSubject] = useState('');
-  const [composerBody, setComposerBody] = useState('');
+  const [activeTouchIndex, setActiveTouchIndex] = useState(0);
+  const [editedDrafts, setEditedDrafts] = useState({});
   const [notification, setNotification] = useState(null);
+  const [isSending, setIsSending] = useState(false);
 
-  // Filter prospects that have outreach drafts or sequences
-  const leadsWithDrafts = prospects.filter(p => p.outreach || p.sequence);
+  const leadsWithDrafts = prospects.filter(isPendingDraft);
+  const effectiveSelectedId = selectedLeadId || leadsWithDrafts[0]?.id || '';
+  const activeLead = prospects.find(p => p.id === effectiveSelectedId);
 
-  useEffect(() => {
-    if (leadsWithDrafts.length > 0 && !selectedLeadId) {
-      setSelectedLeadId(leadsWithDrafts[0].id);
+  const getDraftKey = (leadId, touchIndex = 0) =>
+    activeLead?.sequence ? `${leadId}-touch-${touchIndex}` : leadId;
+
+  const getComposerSubject = () => {
+    if (!activeLead) return '';
+    const key = getDraftKey(activeLead.id, activeTouchIndex);
+    if (editedDrafts[key]?.subject !== undefined) return editedDrafts[key].subject;
+
+    if (activeLead.sequence?.length > 0) {
+      return `[Touch ${activeTouchIndex + 1}] ${activeLead.outreach?.subject || 'Prysm Follow-up'}`;
     }
-  }, [leadsWithDrafts, selectedLeadId]);
+    return activeLead.outreach?.subject || '';
+  };
 
-  const activeLead = prospects.find(p => p.id === selectedLeadId);
+  const getComposerBody = () => {
+    if (!activeLead) return '';
+    const key = getDraftKey(activeLead.id, activeTouchIndex);
+    if (editedDrafts[key]?.body !== undefined) return editedDrafts[key].body;
 
-  // Update composer fields when active lead or active touch changes
-  useEffect(() => {
-    if (activeLead) {
-      if (activeLead.sequence && activeLead.sequence.length > 0) {
-        const touch = activeLead.sequence[activeTouchIndex];
-        setComposerSubject(`[Touch ${activeTouchIndex + 1}] ${activeLead.outreach?.subject || 'Prysm Follow-up'}`);
-        setComposerBody(touch.body);
-      } else if (activeLead.outreach) {
-        setComposerSubject(activeLead.outreach.subject);
-        setComposerBody(activeLead.outreach.body);
-      }
-    } else {
-      setComposerSubject('');
-      setComposerBody('');
+    if (activeLead.sequence?.length > 0) {
+      return activeLead.sequence[activeTouchIndex]?.body || '';
     }
-  }, [activeLead, activeTouchIndex]);
+    return activeLead.outreach?.body || '';
+  };
 
-  // Word Count Calculation
+  const composerSubject = getComposerSubject();
+  const composerBody = getComposerBody();
+
+  const updateComposer = (field, value) => {
+    if (!activeLead) return;
+    const key = getDraftKey(activeLead.id, activeTouchIndex);
+    setEditedDrafts(prev => ({
+      ...prev,
+      [key]: { ...prev[key], [field]: value },
+    }));
+  };
+
   const wordCount = composerBody.split(/\s+/).filter(Boolean).length;
   const isWordCountValid = wordCount <= 100;
 
-  // Fluff Detection
   const forbiddenPhrases = [
-    "hope this finds you well",
-    "hope you are well",
-    "wanted to reach out",
-    "hope all is well",
-    "hoping to connect",
-    "just wanted to",
-    "reach out to you"
+    'hope this finds you well',
+    'hope you are well',
+    'wanted to reach out',
+    'hope all is well',
+    'hoping to connect',
+    'just wanted to',
+    'reach out to you',
   ];
-  
-  const detectFluff = () => {
-    const text = composerBody.toLowerCase();
-    return forbiddenPhrases.filter(phrase => text.includes(phrase));
+
+  const detectedFluff = forbiddenPhrases.filter(phrase => composerBody.toLowerCase().includes(phrase));
+  const hasFluff = detectedFluff.length > 0;
+  const canSend = !hasFluff && isWordCountValid && !isSending && !!activeLead;
+
+  const getDisabledReason = () => {
+    if (isSending) return 'Sending in progress...';
+    if (hasFluff) return `Remove fluff phrases: ${detectedFluff.join(', ')}`;
+    if (!isWordCountValid) return `Trim email to 100 words (currently ${wordCount})`;
+    return '';
   };
 
-  const detectedFluff = detectFluff();
-  const hasFluff = detectedFluff.length > 0;
-
   const handleSend = () => {
-    if (!activeLead) return;
+    if (!activeLead || !canSend) return;
 
-    // Transition Stage in CRM state
-    // Stage 2 for normal email, Stage 3 if it's a follow-up sequence
+    setIsSending(true);
     const nextStage = activeLead.sequence ? 3 : 2;
-
-    // --- PRODUCTION WEBHOOK TRIGGER ---
-    const isLive = localStorage.getItem('prysm_live_mode') === 'true';
-    const savedWebhooks = localStorage.getItem('prysm_webhooks');
-    const webhooksObj = savedWebhooks ? JSON.parse(savedWebhooks) : null;
-    
-    if (isLive && webhooksObj && webhooksObj.outlookDraft) {
-      const payload = {
-        event: "outlook_draft_approved",
-        leadId: activeLead.id,
-        name: activeLead.name,
-        email: activeLead.email,
-        company: activeLead.company,
-        subject: composerSubject,
-        body: composerBody,
-        wordCount: wordCount,
-        isSequence: !!activeLead.sequence,
-        touchIndex: activeLead.sequence ? activeTouchIndex : 0
-      };
-
-      fetch(webhooksObj.outlookDraft, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      .then(res => {
-        if (!res.ok) console.warn("Make.com draft webhook returned HTTP Status:", res.status);
-      })
-      .catch(err => console.error("Failed to broadcast draft webhook payload:", err));
-    }
-    // ----------------------------------
+    const leadId = activeLead.id;
+    const leadName = activeLead.name;
+    const isSequence = !!activeLead.sequence;
+    const touchIndex = activeTouchIndex;
 
     setProspects(prev => prev.map(p => {
-      if (p.id === activeLead.id) {
+      if (p.id !== leadId) return p;
+
+      if (isSequence) {
+        const sentTouches = [...(p.sequenceSentTouches || []), touchIndex];
         return {
           ...p,
           status: nextStage,
-          // Move from draft to sent
-          outreach: p.outreach ? { ...p.outreach, body: composerBody, subject: composerSubject } : null,
-          sequence: p.sequence ? p.sequence.map((t, idx) => idx === activeTouchIndex ? { ...t, body: composerBody } : t) : null
+          sequenceSentTouches: sentTouches,
+          sequence: p.sequence.map((t, idx) => idx === touchIndex ? { ...t, body: composerBody } : t),
         };
       }
-      return p;
+
+      return {
+        ...p,
+        status: nextStage,
+        outreach: p.outreach
+          ? { ...p.outreach, body: composerBody, subject: composerSubject, sent: true, sentAt: new Date().toISOString() }
+          : null,
+      };
     }));
 
-    setNotification(`Successfully approved & sent draft to ${activeLead.name}!`);
+    fireWebhook('outlookDraft', {
+      event: 'outlook_draft_approved',
+      leadId,
+      name: leadName,
+      email: activeLead.email,
+      company: activeLead.company,
+      subject: composerSubject,
+      body: composerBody,
+      wordCount,
+      isSequence,
+      touchIndex,
+    });
+
+    setNotification(`Successfully approved & sent draft to ${leadName}!`);
+    setSelectedLeadId('');
+    setActiveTouchIndex(0);
+    setEditedDrafts(prev => {
+      const next = { ...prev };
+      Object.keys(next).forEach(k => { if (k.startsWith(leadId)) delete next[k]; });
+      return next;
+    });
+    setIsSending(false);
     setTimeout(() => setNotification(null), 4000);
+  };
+
+  const selectLead = (leadId) => {
+    setSelectedLeadId(leadId);
+    const lead = prospects.find(p => p.id === leadId);
+    if (lead?.sequence?.length) {
+      const sentTouches = lead.sequenceSentTouches || [];
+      const nextTouch = lead.sequence.findIndex((_, idx) => !sentTouches.includes(idx));
+      setActiveTouchIndex(nextTouch >= 0 ? nextTouch : 0);
+    } else {
+      setActiveTouchIndex(0);
+    }
   };
 
   return (
@@ -148,7 +175,6 @@ export default function OutlookDrafts({ prospects, setProspects }) {
 
       {leadsWithDrafts.length > 0 ? (
         <div className="outlook-grid">
-          {/* Drafts Sidebar */}
           <div className="outlook-sidebar">
             <div className="outlook-sidebar-header">
               <Layers size={16} />
@@ -156,22 +182,19 @@ export default function OutlookDrafts({ prospects, setProspects }) {
             </div>
             <div className="outlook-drafts-list">
               {leadsWithDrafts.map(p => (
-                <div 
-                  key={p.id} 
-                  className={`outlook-draft-item ${selectedLeadId === p.id ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedLeadId(p.id);
-                    setActiveTouchIndex(0);
-                  }}
+                <div
+                  key={p.id}
+                  className={`outlook-draft-item ${effectiveSelectedId === p.id ? 'active' : ''}`}
+                  onClick={() => selectLead(p.id)}
                 >
                   <div className="draft-item-header">
                     <span className="draft-item-name">{p.name}</span>
-                    <span className={`badge-country ${p.country.toLowerCase()}`} style={{ fontSize: '0.55rem', padding: '1px 4px' }}>
+                    <span className={`badge-country ${p.country.toLowerCase().replace(' ', '-')}`} style={{ fontSize: '0.55rem', padding: '1px 4px' }}>
                       {p.country}
                     </span>
                   </div>
                   <div className="draft-item-subject">
-                    {p.sequence ? `[5-Touch Sequence]` : p.outreach.subject}
+                    {p.sequence ? `[5-Touch Sequence — Touch ${(p.sequenceSentTouches?.length || 0) + 1}/5]` : p.outreach.subject}
                   </div>
                   <div className="draft-item-preview">
                     {p.company} - {p.role}
@@ -181,7 +204,6 @@ export default function OutlookDrafts({ prospects, setProspects }) {
             </div>
           </div>
 
-          {/* Composer Window */}
           {activeLead && (
             <div className="outlook-composer">
               <div className="composer-header">
@@ -191,51 +213,47 @@ export default function OutlookDrafts({ prospects, setProspects }) {
                 </div>
                 <div className="composer-row" style={{ marginTop: '4px' }}>
                   <label>Subject:</label>
-                  <input 
-                    type="text" 
-                    value={composerSubject} 
-                    onChange={(e) => setComposerSubject(e.target.value)} 
+                  <input
+                    type="text"
+                    value={composerSubject}
+                    onChange={(e) => updateComposer('subject', e.target.value)}
                     placeholder="Subject Line"
                   />
                 </div>
 
-                {/* Touch Selector if Sequence exists (Rule 4) */}
                 {activeLead.sequence && (
                   <div style={{ display: 'flex', flexDirection: 'column', marginTop: '10px', padding: '8px 12px', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
                     <div style={{ fontSize: '0.75rem', fontWeight: '700', color: 'var(--primary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                       <Sparkles size={10} fill="var(--primary)" style={{ border: 'none' }} />
                       5-TOUCH AUTOMATED SEQUENCE ACTIVATED
                     </div>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      {activeLead.sequence.map((touch, index) => (
-                        <button
-                          key={index}
-                          className={`view-tab-btn ${activeTouchIndex === index ? 'active' : ''}`}
-                          style={{ fontSize: '0.7rem', padding: '4px 10px' }}
-                          onClick={() => setActiveTouchIndex(index)}
-                        >
-                          Touch {index + 1}
-                        </button>
-                      ))}
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {activeLead.sequence.map((touch, index) => {
+                        const sent = (activeLead.sequenceSentTouches || []).includes(index);
+                        return (
+                          <button
+                            key={index}
+                            type="button"
+                            className={`view-tab-btn ${activeTouchIndex === index ? 'active' : ''}`}
+                            style={{ fontSize: '0.7rem', padding: '4px 10px', opacity: sent ? 0.5 : 1 }}
+                            onClick={() => setActiveTouchIndex(index)}
+                          >
+                            Touch {index + 1}{sent ? ' ✓' : ''}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Rules Verification Bar */}
               <div className="composer-validation-bar">
-                <div style={{ display: 'flex', gap: '16px' }}>
-                  {/* Rule 3 Word Limit Badge */}
+                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
                   <span className={`word-count-badge ${isWordCountValid ? 'success' : 'warning'}`}>
-                    {isWordCountValid ? (
-                      <CheckCircle size={12} />
-                    ) : (
-                      <AlertTriangle size={12} />
-                    )}
+                    {isWordCountValid ? <CheckCircle size={12} /> : <AlertTriangle size={12} />}
                     <span>Word Count: {wordCount}/100</span>
                   </span>
 
-                  {/* Rule 3 Fluff Detector Badge */}
                   <span className={`fluff-check-badge ${hasFluff ? 'warning' : 'success'}`}>
                     {hasFluff ? (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--accent-crimson)' }}>
@@ -256,55 +274,62 @@ export default function OutlookDrafts({ prospects, setProspects }) {
                 </div>
               </div>
 
-              {/* Composer Body Textbox */}
               <div className="composer-body-area">
                 <textarea
                   className="composer-textarea"
                   value={composerBody}
-                  onChange={(e) => setComposerBody(e.target.value)}
+                  onChange={(e) => updateComposer('body', e.target.value)}
                 />
 
-                {/* Company custom reference hook highlighted (Rule 1) */}
                 <div className="personalization-highlighter">
                   <strong>Rule 1 Verified Personalization Anchor:</strong> Reference to{' '}
-                  <span style={{ color: 'var(--text-main)', fontWeight: '600' }}>
-                    {activeLead.company}
-                  </span>{' '}
-                  operational focus on high-yield models, and a direct contrast between Prysm's{' '}
+                  <span style={{ color: 'var(--text-main)', fontWeight: '600' }}>{activeLead.company}</span>{' '}
+                  operational focus on high-yield models, and a direct contrast between Prysm&apos;s{' '}
                   <span style={{ color: 'var(--accent-emerald)', fontWeight: '700' }}>$0 upfront performance fee</span>{' '}
                   and competitor fees.
                 </div>
               </div>
 
-              {/* Footer Actions */}
               <div className="composer-actions-bar">
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontSize: '0.7rem', color: 'var(--text-dark)', textTransform: 'uppercase', fontWeight: '700' }}>
                     Scheduled Stage Progression
                   </span>
                   <span style={{ fontSize: '0.8rem', color: 'var(--accent-emerald)', fontWeight: '600' }}>
-                    {activeLead.sequence ? "Stage 3: Follow-up in progress" : "Stage 2: First email sent"}
+                    {activeLead.sequence ? 'Stage 3: Follow-up in progress' : 'Stage 2: First email sent'}
                   </span>
+                  {!canSend && getDisabledReason() && (
+                    <span style={{ fontSize: '0.75rem', color: 'var(--accent-crimson)', marginTop: '4px' }}>
+                      {getDisabledReason()}
+                    </span>
+                  )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button 
+                <div style={{ display: 'flex', gap: '10px', flexShrink: 0 }}>
+                  <button
+                    type="button"
                     className="btn-card secondary"
                     onClick={() => {
-                      // Discard / delete draft
-                      setProspects(prev => prev.map(p => p.id === activeLead.id ? { ...p, outreach: null, sequence: null } : p));
+                      setProspects(prev => prev.map(p => p.id === activeLead.id ? { ...p, outreach: null, sequence: null, sequenceSentTouches: [] } : p));
                       setSelectedLeadId('');
+                      setEditedDrafts(prev => {
+                        const next = { ...prev };
+                        Object.keys(next).forEach(k => { if (k.startsWith(activeLead.id)) delete next[k]; });
+                        return next;
+                      });
                     }}
                   >
                     <Trash2 size={14} /> Discard Draft
                   </button>
-                  <button 
+                  <button
+                    type="button"
                     className="btn-card primary"
                     style={{ background: 'var(--primary)', color: 'var(--bg-base)', border: 'none', padding: '10px 20px' }}
                     onClick={handleSend}
-                    disabled={hasFluff || !isWordCountValid}
+                    disabled={!canSend}
+                    title={getDisabledReason()}
                   >
-                    <Send size={14} /> Approve & Send Email
+                    <Send size={14} /> {isSending ? 'Sending...' : 'Approve & Send Email'}
                   </button>
                 </div>
               </div>
@@ -317,7 +342,7 @@ export default function OutlookDrafts({ prospects, setProspects }) {
             <Mail size={48} style={{ color: 'var(--text-dark)', marginBottom: '10px' }} />
             <h3>No pending drafts in Outlook</h3>
             <p style={{ maxWidth: '400px', fontSize: '0.85rem' }}>
-              Your email staging box is currently empty. Run pre-research on prospects in the **Apollo.io** tab or enter commands like **'draft Vance'** in the chat console to stage outreach.
+              Your email staging box is currently empty. Run pre-research on prospects in the Apollo.io tab or enter commands like &apos;draft Vance&apos; in the chat console to stage outreach.
             </p>
           </div>
         </div>

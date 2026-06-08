@@ -184,8 +184,8 @@ export const INITIAL_PROSPECTS = [
 ];
 
 // Helper to simulate Apollo.io search and lead enrichment
-export function searchApollo(query, countryFilter, categoryFilter) {
-  return INITIAL_PROSPECTS.filter(p => {
+export function searchApollo(prospects, query, countryFilter, categoryFilter) {
+  return prospects.filter(p => {
     const matchesQuery = query 
       ? p.name.toLowerCase().includes(query.toLowerCase()) || 
         p.company.toLowerCase().includes(query.toLowerCase()) ||
@@ -268,9 +268,9 @@ export function generateOutreach(prospect, researchInfo) {
   
   const comp = prospect.country === "India" || Math.random() > 0.5 ? "Gem Algo" : "Korvato";
 
-  let subject = "";
-  let body = "";
-  
+  let subject;
+  let body;
+
   if (prospect.country === "USA") {
     subject = `${prospect.company} - Verified Algorithmic IRA Yields?`;
     body = `${prospect.name} - noted your focus on expanding ${prospect.company}'s NYC wealth tier. \n\nAre you offering clients alternative models that protect self-directed IRA portfolios? \n\nOur Euro1494PT bot is up +503.42% verified live on Myfxbook. Unlike ${comp} charging ${comp === 'Gem Algo' ? '$5k setup fees' : '2% upfront fees'}, Prysm has $0 setup fee. We only collect a performance fee when clients profit.\n\nOpen to reviewing our verified Myfxbook sheet?`;
@@ -281,9 +281,9 @@ export function generateOutreach(prospect, researchInfo) {
     subject = `${prospect.company} - Myfxbook Audited Gold & Forex Bot`;
     body = `${prospect.name} - noted your expansion of DIFC advisory holdings.\n\nAre you hedging family office pools with transparent algorithmic alternative assets?\n\nOur Euro1494PT currency bot generated +503.42% gain, and our GoldBot93 exploits XAUUSD volatility—both verified live on Myfxbook. We charge $0 upfront, only a 20% performance fee when you profit. \n\nCan I send our audited Myfxbook track sheets?`;
   } else {
-    // India or default
     subject = `${prospect.company} treasury - Algorithmic Gold & Forex`;
-    body = `${prospect.name} - read about your recent Metro Heart expansion. \n\nAre you compounding personal treasury assets with automated Forex and Gold algorithms to hedge Rupee inflation?\n\nOur Euro1494PT bot is up +503.42% verified live on Myfxbook. Unlike ${comp} charging ${comp === 'Gem Algo' ? '₹4 Lakhs setup cost' : '2% upfront fee'}, Prysm has $0 setup fee. We bill a performance fee only on profits.\n\nShould I send our verified Myfxbook logs?`;
+    const newsHook = researchInfo.news || `your work scaling ${prospect.company}`;
+    body = `${prospect.name} - read about ${newsHook}. \n\nAre you compounding personal treasury assets with automated Forex and Gold algorithms to hedge Rupee inflation?\n\nOur Euro1494PT bot is up +503.42% verified live on Myfxbook. Unlike ${comp} charging ${comp === 'Gem Algo' ? '₹4 Lakhs setup cost' : '2% upfront fee'}, Prysm has $0 setup fee. We bill a performance fee only on profits.\n\nShould I send our verified Myfxbook logs?`;
   }
 
   // Double check word count and fix
@@ -298,7 +298,7 @@ export function generateOutreach(prospect, researchInfo) {
 }
 
 // 5-Touch Follow-up Sequence Generator (Rule 4: Write all 5 touches at once)
-export function generateFollowUpSequence(prospect, researchInfo) {
+export function generateFollowUpSequence(prospect) {
   const comp = prospect.country === "India" || Math.random() > 0.5 ? "Gem Algo" : "Korvato";
 
   const touch1 = {
@@ -347,6 +347,15 @@ export function generateFollowUpSequence(prospect, researchInfo) {
 }
 
 // Next Action Recommendation Logic (Rule 5)
+export function isPendingDraft(prospect) {
+  if (prospect.outreach && !prospect.outreach.sent) return true;
+  if (prospect.sequence?.length) {
+    const sentTouches = prospect.sequenceSentTouches || [];
+    return sentTouches.length < prospect.sequence.length;
+  }
+  return false;
+}
+
 export function getNextAction(prospect, currentStage) {
   switch (currentStage) {
     case 1: // Not contacted

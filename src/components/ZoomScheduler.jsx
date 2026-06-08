@@ -1,55 +1,91 @@
-import React, { useState } from 'react';
-import { 
-  Calendar as CalendarIcon, 
-  Video, 
-  Clock, 
-  CheckCircle,
-  Link,
+import { useState } from 'react';
+import {
+  Video,
+  Clock,
   ChevronLeft,
   ChevronRight,
-  Sparkles
 } from 'lucide-react';
+import { dispatchWebhook } from '../webhooks';
 
 export default function ZoomScheduler({ prospects, setProspects }) {
   const [selectedMeeting, setSelectedMeeting] = useState(null);
-  
-  // Filter prospects that have scheduled meetings
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date(2026, 5, 1));
+
   const activeMeetings = prospects.filter(p => p.zoomMeeting);
 
   const handleJoinCall = (meeting) => {
     setSelectedMeeting(meeting);
   };
 
-  const handleLogCallComplete = (leadId) => {
-    // Move to Stage 6: Proposal sent
-    setProspects(prev => prev.map(p => p.id === leadId ? { 
-      ...p, 
-      status: 6, // Proposal sent
-      zoomMeeting: null // clear scheduled meeting after completion
+  const handleLogCallComplete = async (lead) => {
+    await dispatchWebhook('zoomScheduler', {
+      event: 'zoom_call_completed',
+      data: {
+        id: lead.id,
+        name: lead.name,
+        email: lead.email,
+        company: lead.company,
+        outcome: 'proposal_sent',
+        zoomMeeting: lead.zoomMeeting,
+      },
+    });
+
+    setProspects(prev => prev.map(p => p.id === lead.id ? {
+      ...p,
+      status: 6,
+      zoomMeeting: null,
     } : p));
     setSelectedMeeting(null);
   };
 
-  // Simple static 2026 calendar generator for visual wow-factor
-  const daysInMonth = 31;
-  const monthName = "June 2026";
-  const startDayOffset = 1; // Mon
-  const calendarDays = [];
-  
-  for (let i = 0; i < startDayOffset; i++) {
-    calendarDays.push(null);
-  }
-  for (let i = 1; i <= daysInMonth; i++) {
-    calendarDays.push(i);
-  }
+  const scheduleMeetingForLead = async (prospect) => {
+    const zoomMeeting = {
+      date: '2026-06-10T14:00:00',
+      topic: `Discovery Call: Prysm Bot performance & ${prospect.company}`,
+      link: 'https://zoom.us/j/9876543210',
+    };
 
-  // Highlight days like June 1st (Alastair Zoom call) and mock dates
-  const hasMeeting = (day) => {
-    if (day === 1) return true; // Alastair Sterling
-    if (day === 5) return true; // Dr Amitabh mock
-    if (day === 12) return true; // David Chen mock
-    return false;
+    setProspects(prev => prev.map(p => p.id === prospect.id ? {
+      ...p,
+      status: 5,
+      zoomMeeting,
+    } : p));
+
+    await dispatchWebhook('zoomScheduler', {
+      event: 'zoom_meeting_scheduled',
+      data: {
+        id: prospect.id,
+        name: prospect.name,
+        email: prospect.email,
+        company: prospect.company,
+        zoomMeeting,
+      },
+    });
   };
+
+  const monthName = calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const daysInMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 0).getDate();
+  const startDayOffset = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1).getDay();
+
+  const calendarDays = [];
+  for (let i = 0; i < startDayOffset; i++) calendarDays.push(null);
+  for (let i = 1; i <= daysInMonth; i++) calendarDays.push(i);
+
+  const meetingDays = new Set();
+  activeMeetings.forEach(p => {
+    const d = new Date(p.zoomMeeting.date);
+    if (d.getMonth() === calendarMonth.getMonth() && d.getFullYear() === calendarMonth.getFullYear()) {
+      meetingDays.add(d.getDate());
+    }
+  });
+
+  const hasMeeting = (day) => day && meetingDays.has(day);
+
+  const shiftMonth = (delta) => {
+    setCalendarMonth(prev => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+  };
+
+  const repliedLeads = prospects.filter(p => p.status === 4 && !p.zoomMeeting);
 
   return (
     <div className="dashboard-view">
@@ -67,7 +103,6 @@ export default function ZoomScheduler({ prospects, setProspects }) {
       </div>
 
       <div className="calendar-view-sec">
-        {/* Left Side: Meetings List & Details */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="glass-card">
             <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -91,10 +126,7 @@ export default function ZoomScheduler({ prospects, setProspects }) {
                     </div>
                   </div>
 
-                  <button 
-                    className="btn-zoom"
-                    onClick={() => handleJoinCall(p)}
-                  >
+                  <button className="btn-zoom" onClick={() => handleJoinCall(p)}>
                     Launch Zoom Room
                   </button>
                 </div>
@@ -102,13 +134,35 @@ export default function ZoomScheduler({ prospects, setProspects }) {
 
               {activeMeetings.length === 0 && (
                 <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-dark)' }}>
-                  No zoom calls scheduled. Move a lead to "Replied" stage to setup a calendar event.
+                  No zoom calls scheduled. Move a lead to &quot;Replied&quot; stage to setup a calendar event.
                 </div>
               )}
             </div>
           </div>
 
-          {/* Follow-up Reminders */}
+          {repliedLeads.length > 0 && (
+            <div className="glass-card">
+              <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '16px' }}>
+                📅 Schedule Discovery Calls
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {repliedLeads.map(p => (
+                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem' }}>
+                    <div>
+                      <strong>{p.name}</strong> ({p.company}) — replied, ready for demo
+                    </div>
+                    <button
+                      style={{ background: 'var(--accent-blue)', border: 'none', color: '#fff', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.7rem', fontWeight: '600' }}
+                      onClick={() => scheduleMeetingForLead(p)}
+                    >
+                      Schedule Zoom
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="glass-card">
             <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '16px' }}>
               💡 Follow-up Task Triggers
@@ -119,7 +173,7 @@ export default function ZoomScheduler({ prospects, setProspects }) {
                   <div>
                     <strong>{p.name}</strong> ({p.company}) is in stage: <em>Follow-up in progress</em>.
                   </div>
-                  <button 
+                  <button
                     style={{ background: 'none', border: '1px solid var(--primary)', color: 'var(--primary)', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '0.7rem', fontWeight: '600' }}
                     onClick={() => handleJoinCall({ id: p.id, name: p.name, company: p.company, zoomMeeting: { topic: `Follow-up Touch Check-in: ${p.name}` } })}
                   >
@@ -127,7 +181,7 @@ export default function ZoomScheduler({ prospects, setProspects }) {
                   </button>
                 </div>
               ))}
-              
+
               {prospects.filter(p => p.status === 2 || p.status === 3).length === 0 && (
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-dark)' }}>No outstanding follow-ups required at this moment.</p>
               )}
@@ -135,14 +189,13 @@ export default function ZoomScheduler({ prospects, setProspects }) {
           </div>
         </div>
 
-        {/* Right Side: Interactive premium Calendar Widget */}
         <div className="shortcuts-panel">
           <div className="glass-card glow-gold">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ fontSize: '0.9rem', fontWeight: '700' }}>{monthName}</h3>
               <div style={{ display: 'flex', gap: '8px' }}>
-                <button style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><ChevronLeft size={16} /></button>
-                <button style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><ChevronRight size={16} /></button>
+                <button type="button" style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }} onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button>
+                <button type="button" style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }} onClick={() => shiftMonth(1)}><ChevronRight size={16} /></button>
               </div>
             </div>
 
@@ -152,19 +205,19 @@ export default function ZoomScheduler({ prospects, setProspects }) {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '6px', textAlign: 'center' }}>
               {calendarDays.map((day, idx) => (
-                <div 
-                  key={idx} 
-                  style={{ 
-                    height: '32px', 
-                    display: 'flex', 
-                    alignItems: 'center', 
+                <div
+                  key={idx}
+                  style={{
+                    height: '32px',
+                    display: 'flex',
+                    alignItems: 'center',
                     justifyContent: 'center',
                     fontSize: '0.75rem',
                     borderRadius: '6px',
                     color: day ? 'var(--text-main)' : 'transparent',
                     background: hasMeeting(day) ? 'rgba(255, 191, 0, 0.12)' : 'none',
                     border: hasMeeting(day) ? '1px solid var(--primary)' : '1px solid transparent',
-                    fontWeight: hasMeeting(day) ? '700' : '400'
+                    fontWeight: hasMeeting(day) ? '700' : '400',
                   }}
                 >
                   {day || ''}
@@ -186,7 +239,6 @@ export default function ZoomScheduler({ prospects, setProspects }) {
         </div>
       </div>
 
-      {/* Mock Zoom Call Room Modal Popup */}
       {selectedMeeting && (
         <div className="full-run-overlay">
           <div className="full-run-modal" style={{ maxWidth: '440px', borderTopColor: 'var(--accent-blue)' }}>
@@ -197,27 +249,32 @@ export default function ZoomScheduler({ prospects, setProspects }) {
               <h2>Zoom Discovery Active</h2>
               <p>{selectedMeeting.zoomMeeting?.topic}</p>
             </div>
-            
+
             <div style={{ padding: '0 24px 24px 24px', textAlign: 'center', fontSize: '0.85rem' }}>
               <div style={{ background: 'rgba(255,255,255,0.02)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '16px', fontFamily: 'var(--font-mono)' }}>
                 Status: Connected to Room 987-654-3210
               </div>
               <p style={{ color: 'var(--text-muted)', lineHeight: '1.4' }}>
-                Presenting Prysm Algo's Forex, Gold, and Equities 18-month bot profit dashboards to <strong>{selectedMeeting.name}</strong>.
+                Presenting Prysm Algo&apos;s Forex, Gold, and Equities 18-month bot profit dashboards to <strong>{selectedMeeting.name}</strong>.
               </p>
             </div>
 
             <div className="run-modal-footer" style={{ gap: '10px' }}>
-              <button 
-                className="btn-card secondary"
-                onClick={() => setSelectedMeeting(null)}
-              >
+              <button className="btn-card secondary" onClick={() => setSelectedMeeting(null)}>
                 Close Window
               </button>
-              <button 
+              {selectedMeeting.zoomMeeting?.link && (
+                <button
+                  className="btn-card secondary"
+                  onClick={() => window.open(selectedMeeting.zoomMeeting.link, '_blank')}
+                >
+                  Open Zoom Link
+                </button>
+              )}
+              <button
                 className="btn-card primary"
                 style={{ background: 'var(--accent-blue)', border: 'none', color: '#fff' }}
-                onClick={() => handleLogCallComplete(selectedMeeting.id)}
+                onClick={() => handleLogCallComplete(selectedMeeting)}
               >
                 ✓ Pitch Successful, Log Proposal
               </button>

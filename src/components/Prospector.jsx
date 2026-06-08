@@ -1,14 +1,12 @@
-import React, { useState } from 'react';
-import { 
-  Search, 
-  MapPin, 
-  Mail, 
-  Phone, 
-  CheckCircle, 
-  Sparkles, 
+import { useState } from 'react';
+import {
+  Search,
+  Mail,
+  Phone,
+  CheckCircle,
+  Sparkles,
   Cpu,
   FileText,
-  Bookmark
 } from 'lucide-react';
 import { searchApollo, performResearch, generateOutreach } from '../data';
 
@@ -17,18 +15,7 @@ export default function Prospector({ prospects, setProspects, triggerFullRun, se
   const [countryFilter, setCountryFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
 
-  const filteredProspects = prospects.filter(p => {
-    const matchesQuery = searchQuery 
-      ? p.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-        p.company.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.role.toLowerCase().includes(searchQuery.toLowerCase())
-      : true;
-      
-    const matchesCountry = countryFilter ? p.country === countryFilter : true;
-    const matchesCategory = categoryFilter ? p.category.includes(categoryFilter) : true;
-    
-    return matchesQuery && matchesCountry && matchesCategory;
-  });
+  const filteredProspects = searchApollo(prospects, searchQuery, countryFilter, categoryFilter);
 
   const handleResearch = (prospect) => {
     const research = performResearch(prospect);

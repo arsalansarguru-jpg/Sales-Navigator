@@ -1,16 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Link2, 
-  Settings, 
-  HelpCircle, 
-  CheckCircle, 
-  Cpu, 
-  Mail, 
-  Database, 
+import { useState, useEffect } from 'react';
+import {
+  Link2,
+  Settings,
+  HelpCircle,
+  CheckCircle,
+  Cpu,
+  Mail,
+  Database,
   Calendar,
   AlertTriangle,
   Copy,
-  ExternalLink
+  ExternalLink,
 } from 'lucide-react';
 
 export default function IntegrationsSettings() {
@@ -197,6 +197,23 @@ export default function IntegrationsSettings() {
                 />
                 <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                   Triggered to log a single lead or status change into your actual Notion database board immediately.
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px solid rgba(255,255,255,0.03)', paddingTop: '16px' }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: '600', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Calendar size={14} color="var(--accent-blue)" /> 4. Zoom Scheduler Webhook
+                </label>
+                <input
+                  type="text"
+                  className="console-input"
+                  style={{ paddingLeft: '14px' }}
+                  placeholder="https://hook.us1.make.com/your-zoom-scheduler-webhook-hash"
+                  value={webhooks.zoomScheduler}
+                  onChange={(e) => setWebhooks({ ...webhooks, zoomScheduler: e.target.value })}
+                />
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                  Triggered when a discovery call is <strong>scheduled</strong> or <strong>completed</strong> in the Zoom Calendar tab.
                 </span>
               </div>
             </div>

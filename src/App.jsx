@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar from './components/Sidebar';
 import ChatConsole from './components/ChatConsole';
 import Prospector from './components/Prospector';
@@ -6,169 +6,160 @@ import PipelineNotion from './components/PipelineNotion';
 import OutlookDrafts from './components/OutlookDrafts';
 import ZoomScheduler from './components/ZoomScheduler';
 import IntegrationsSettings from './components/IntegrationsSettings';
-
-import { 
-  INITIAL_PROSPECTS, 
-  performResearch, 
-  generateOutreach, 
-  getNextAction,
-  COMPETITORS,
-  PRYSM_ALGO
-} from './data';
-
-import { 
-  Cpu, 
-  Play, 
-  Sparkles, 
-  CheckCircle, 
-  TrendingUp, 
-  DollarSign, 
-  ShieldAlert 
-} from 'lucide-react';
+import { performResearch, generateOutreach, getNextAction, isPendingDraft } from './data';
+import { usePersistedProspects } from './usePersistedProspects';
+import { dispatchWebhook } from './webhooks';
+import { Sparkles, CheckCircle, TrendingUp, DollarSign, ShieldAlert } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [prospects, setProspects] = useState(INITIAL_PROSPECTS);
-  
-  // "Full Run" Automation Overlay State
+  const { prospects, setProspects } = usePersistedProspects();
+
   const [activeFullRunProspect, setActiveFullRunProspect] = useState(null);
-  const [fullRunStep, setFullRunStep] = useState(0); // 0 to 4
+  const [fullRunStep, setFullRunStep] = useState(0);
   const [fullRunLogs, setFullRunLogs] = useState([]);
 
-  // Calculate dynamic stats
   const stats = {
     totalLeads: prospects.length,
-    draftsCount: prospects.filter(p => p.outreach || p.sequence).length,
-    meetingsCount: prospects.filter(p => p.zoomMeeting).length
+    draftsCount: prospects.filter(isPendingDraft).length,
+    meetingsCount: prospects.filter(p => p.zoomMeeting).length,
   };
 
-  // Run the Full Run Automation Timer sequence
   useEffect(() => {
     if (!activeFullRunProspect) return;
 
     let timer;
+    const prospect = activeFullRunProspect;
+
     if (fullRunStep === 0) {
-      setFullRunLogs(["[Apollo.io] Initiating search for " + activeFullRunProspect.name + "..."]);
       timer = setTimeout(() => {
-        setFullRunLogs(prev => [...prev, "[Apollo.io] Contact enriched: Email: " + activeFullRunProspect.email]);
+        setFullRunLogs(prev => [...prev, `[Apollo.io] Contact enriched: Email: ${prospect.email}`]);
         setFullRunStep(1);
       }, 1500);
     } else if (fullRunStep === 1) {
-      setFullRunLogs(prev => [...prev, "[AI Research] Fetching company filings and active strategies for " + activeFullRunProspect.company + "..."]);
       timer = setTimeout(() => {
-        const research = performResearch(activeFullRunProspect);
-        setProspects(prev => prev.map(p => p.id === activeFullRunProspect.id ? { ...p, research } : p));
-        setFullRunLogs(prev => [...prev, "[AI Research] Success! Target has: " + research.aum + " capital under management."]);
+        const research = performResearch(prospect);
+        setProspects(prev => prev.map(p => p.id === prospect.id ? { ...p, research } : p));
+        setFullRunLogs(prev => [...prev, `[AI Research] Success! Target has: ${research.aum} capital under management.`]);
         setFullRunStep(2);
       }, 1500);
     } else if (fullRunStep === 2) {
-      setFullRunLogs(prev => [...prev, "[Outlook Engine] Generating fluff-free <100 word draft utilizing performance-fee hook..."]);
       timer = setTimeout(() => {
         setProspects(prev => prev.map(p => {
-          if (p.id === activeFullRunProspect.id) {
+          if (p.id === prospect.id) {
             const research = p.research || performResearch(p);
             const outreach = generateOutreach(p, research);
             return { ...p, outreach };
           }
           return p;
         }));
-        setFullRunLogs(prev => [...prev, "[Outlook Engine] Draft completed and staged under review folder."]);
+        setFullRunLogs(prev => [...prev, '[Outlook Engine] Draft completed and staged under review folder.']);
         setFullRunStep(3);
       }, 1500);
     } else if (fullRunStep === 3) {
-      setFullRunLogs(prev => [...prev, "[Notion Sync] Updating sales pipeline stage..."]);
-      timer = setTimeout(() => {
-        setProspects(prev => prev.map(p => p.id === activeFullRunProspect.id ? { ...p, status: 2 } : p)); // Stage 2: First email sent
-        setFullRunLogs(prev => [...prev, "[Notion Sync] Pipeline moved to Stage 2: First Email Sent."]);
+      timer = setTimeout(async () => {
+        setProspects(prev => prev.map(p => p.id === prospect.id ? { ...p, status: 2 } : p));
+        setFullRunLogs(prev => [...prev, '[Notion Sync] Pipeline moved to Stage 2: First Email Sent.']);
+
+        const notionResult = await dispatchWebhook('leadExport', {
+          event: 'pipeline_stage_update',
+          data: {
+            id: prospect.id,
+            name: prospect.name,
+            company: prospect.company,
+            status: 2,
+            stageName: 'First email sent',
+          },
+        });
+
+        if (!notionResult.skipped) {
+          setFullRunLogs(prev => [...prev, notionResult.ok
+            ? '[Production Webhook] Notion CRM sync dispatched successfully.'
+            : `[Production Webhook] Notion CRM returned HTTP ${notionResult.status || 'error'}.`]);
+        }
+
         setFullRunStep(4);
       }, 1500);
     } else if (fullRunStep === 4) {
-      setFullRunLogs(prev => [...prev, "[Zoom & Calendar] Scheduling discovery calendar slot & follow-up task trigger..."]);
-      timer = setTimeout(() => {
+      timer = setTimeout(async () => {
+        const zoomMeeting = {
+          date: '2026-06-03T10:00:00',
+          topic: `Prysm Bot Demo & Onboarding: ${prospect.name}`,
+          link: 'https://zoom.us/j/1234567890',
+        };
+
         setProspects(prev => prev.map(p => {
-          if (p.id === activeFullRunProspect.id) {
-            return {
-              ...p,
-              zoomMeeting: {
-                date: "2026-06-03T10:00:00",
-                topic: `Prysm Bot Demo & Onboarding: ${p.name}`,
-                link: "https://zoom.us/j/1234567890"
-              }
-            };
+          if (p.id === prospect.id) {
+            return { ...p, zoomMeeting, status: 5 };
           }
           return p;
         }));
-        setFullRunLogs(prev => [...prev, "[Zoom & Calendar] Successfully locked discovery call. Task alerts live."]);
 
-        // --- PRODUCTION WEBHOOK TRIGGER ---
-        const isLive = localStorage.getItem('prysm_live_mode') === 'true';
-        const savedWebhooks = localStorage.getItem('prysm_webhooks');
-        const webhooksObj = savedWebhooks ? JSON.parse(savedWebhooks) : null;
-        
-        if (isLive && webhooksObj && webhooksObj.fullRun) {
-          setFullRunLogs(prev => [...prev, "[Production Webhook] Dispatching live CRM payload to Make.com..."]);
-          const resDetail = performResearch(activeFullRunProspect);
-          const outDetail = generateOutreach(activeFullRunProspect, resDetail);
-          
-          const payload = {
-            id: activeFullRunProspect.id,
-            name: activeFullRunProspect.name,
-            email: activeFullRunProspect.email,
-            company: activeFullRunProspect.company,
-            role: activeFullRunProspect.role,
-            location: activeFullRunProspect.location,
-            country: activeFullRunProspect.country,
-            category: activeFullRunProspect.category,
-            companyDetails: activeFullRunProspect.companyDetails,
-            iraAccount: activeFullRunProspect.iraAccount,
+        setFullRunLogs(prev => [...prev, '[Zoom & Calendar] Successfully locked discovery call. Task alerts live.']);
+
+        const resDetail = performResearch(prospect);
+        const outDetail = generateOutreach(prospect, resDetail);
+
+        const fullRunResult = await dispatchWebhook('fullRun', {
+          event: 'full_run_completed',
+          data: {
+            id: prospect.id,
+            name: prospect.name,
+            email: prospect.email,
+            company: prospect.company,
+            role: prospect.role,
+            location: prospect.location,
+            country: prospect.country,
+            category: prospect.category,
+            companyDetails: prospect.companyDetails,
+            iraAccount: prospect.iraAccount,
             research: resDetail,
             outreach: outDetail,
-            zoomMeeting: {
-              date: "2026-06-03T10:00:00",
-              topic: `Prysm Bot Demo & Onboarding: ${activeFullRunProspect.name}`,
-              link: "https://zoom.us/j/1234567890"
-            }
-          };
+            zoomMeeting,
+          },
+        });
 
-          fetch(webhooksObj.fullRun, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              event: "full_run_completed",
-              data: payload
-            })
-          })
-          .then(res => {
-            if (res.ok) {
-              setFullRunLogs(prev => [...prev, "[Production Webhook] SUCCESS! Make.com webhook received and logged the data."]);
-            } else {
-              setFullRunLogs(prev => [...prev, "[Production Webhook] WARNING: Make.com returned HTTP Status: " + res.status]);
-            }
-          })
-          .catch(err => {
-            setFullRunLogs(prev => [...prev, "[Production Webhook] ERROR: Failed to dispatch data payload: " + err.message]);
-          });
+        if (!fullRunResult.skipped) {
+          setFullRunLogs(prev => [...prev, fullRunResult.ok
+            ? '[Production Webhook] Full Run payload dispatched to Make.com.'
+            : `[Production Webhook] Full Run returned HTTP ${fullRunResult.status || 'error'}.`]);
         }
-        // ----------------------------------
 
-        setFullRunStep(5); // Finished
+        const zoomResult = await dispatchWebhook('zoomScheduler', {
+          event: 'zoom_meeting_scheduled',
+          data: {
+            id: prospect.id,
+            name: prospect.name,
+            email: prospect.email,
+            company: prospect.company,
+            zoomMeeting,
+          },
+        });
+
+        if (!zoomResult.skipped) {
+          setFullRunLogs(prev => [...prev, zoomResult.ok
+            ? '[Production Webhook] Zoom scheduler webhook dispatched.'
+            : `[Production Webhook] Zoom webhook returned HTTP ${zoomResult.status || 'error'}.`]);
+        }
+
+        setFullRunStep(5);
       }, 1500);
     }
 
     return () => clearTimeout(timer);
-  }, [activeFullRunProspect, fullRunStep]);
+  }, [activeFullRunProspect, fullRunStep, setProspects]);
 
   const triggerFullRun = (prospect) => {
-    // Start automation sequence
     setActiveFullRunProspect(prospect);
     setFullRunStep(0);
+    setFullRunLogs([`[Apollo.io] Initiating search for ${prospect.name}...`]);
   };
 
   const closeFullRunOverlay = () => {
     setActiveFullRunProspect(null);
     setFullRunStep(0);
     setFullRunLogs([]);
-    setActiveTab('outlook'); // Direct them to see the new email draft!
+    setActiveTab('outlook');
   };
 
   const renderActiveView = () => {
@@ -176,7 +167,6 @@ export default function App() {
       case 'dashboard':
         return (
           <div className="dashboard-view">
-            {/* KPI Cards row */}
             <div className="stats-grid">
               <div className="glass-card stat-card glow-gold">
                 <div className="stat-card-icon gold">
@@ -219,23 +209,21 @@ export default function App() {
               </div>
             </div>
 
-            {/* Dashboard interactive panels split */}
             <div className="dashboard-grid-two-col">
-              <ChatConsole 
-                prospects={prospects} 
-                setProspects={setProspects} 
-                triggerFullRun={triggerFullRun} 
+              <ChatConsole
+                prospects={prospects}
+                setProspects={setProspects}
+                triggerFullRun={triggerFullRun}
               />
 
               <div className="shortcuts-panel">
-                {/* Prysm Bot Status */}
                 <div className="glass-card glow-gold">
                   <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '14px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
                     🤖 Prysm Bot Registry
                   </h3>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.85rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Supported Assests:</span>
+                      <span style={{ color: 'var(--text-muted)' }}>Supported Assets:</span>
                       <span style={{ color: 'var(--primary)', fontWeight: '600' }}>Forex, Gold, Equities</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -253,7 +241,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Competitor weaknesses */}
                 <div className="glass-card glow-gold">
                   <h3 style={{ fontSize: '1rem', fontWeight: '700', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <ShieldAlert size={16} color="var(--accent-crimson)" /> Competitor Weakness Index
@@ -286,33 +273,33 @@ export default function App() {
         );
       case 'apollo':
         return (
-          <Prospector 
-            prospects={prospects} 
-            setProspects={setProspects} 
-            triggerFullRun={triggerFullRun} 
+          <Prospector
+            prospects={prospects}
+            setProspects={setProspects}
+            triggerFullRun={triggerFullRun}
             setActiveTab={setActiveTab}
           />
         );
       case 'notion':
         return (
-          <PipelineNotion 
-            prospects={prospects} 
-            setProspects={setProspects} 
+          <PipelineNotion
+            prospects={prospects}
+            setProspects={setProspects}
             setActiveTab={setActiveTab}
           />
         );
       case 'outlook':
         return (
-          <OutlookDrafts 
-            prospects={prospects} 
-            setProspects={setProspects} 
+          <OutlookDrafts
+            prospects={prospects}
+            setProspects={setProspects}
           />
         );
       case 'zoom':
         return (
-          <ZoomScheduler 
-            prospects={prospects} 
-            setProspects={setProspects} 
+          <ZoomScheduler
+            prospects={prospects}
+            setProspects={setProspects}
           />
         );
       case 'integrations':
@@ -326,18 +313,13 @@ export default function App() {
 
   return (
     <div className="app-container">
-      {/* Sidebar Navigation */}
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} stats={stats} />
 
-      {/* Main Container */}
       <main className="main-content">
-        {/* Universal Top Header */}
         <header className="dashboard-header">
           <div className="header-title-sec">
-            <h1>
-              Prysm Sales Navigator
-            </h1>
-            <p>AI B2B and B2C Outreach Engine • Target Regions: USA, UK, India</p>
+            <h1>Prysm Sales Navigator</h1>
+            <p>AI B2B and B2C Outreach Engine • Target Regions: USA, UK, India, Middle East</p>
           </div>
 
           <div className="header-status-badge">
@@ -346,10 +328,8 @@ export default function App() {
           </div>
         </header>
 
-        {/* Dynamic Tab Rendering */}
         {renderActiveView()}
 
-        {/* automated "Full Run" modal overlay (Rule 6) */}
         {activeFullRunProspect && (
           <div className="full-run-overlay">
             <div className="full-run-modal">
@@ -358,85 +338,80 @@ export default function App() {
                 <p>Executing Steps 2 to 5 automatically for <strong>{activeFullRunProspect.name}</strong></p>
               </div>
 
-              {/* Progress visual */}
               <div className="run-progress-bar-wrap">
-                <div 
-                  className="run-progress-fill" 
+                <div
+                  className="run-progress-fill"
                   style={{ width: `${Math.min(fullRunStep * 25, 100)}%` }}
                 ></div>
               </div>
 
               <div className="run-steps-list">
-                {/* Step 1: Pre-Research */}
                 <div className={`run-step-item ${fullRunStep > 0 ? 'done' : fullRunStep === 0 ? 'active' : 'pending'}`}>
                   <div className="step-label-sec">
-                    <div className="step-icon-status">
-                      {fullRunStep > 0 ? "✓" : "⚡"}
-                    </div>
+                    <div className="step-icon-status">{fullRunStep > 0 ? '✓' : '⚡'}</div>
                     <span className="step-name">Perform AI Company Pre-Research</span>
                   </div>
                   <span className={`step-meta-status ${fullRunStep > 0 ? 'done' : fullRunStep === 0 ? 'active' : 'pending'}`}>
-                    {fullRunStep > 0 ? "Completed" : fullRunStep === 0 ? "Running" : "Pending"}
+                    {fullRunStep > 0 ? 'Completed' : fullRunStep === 0 ? 'Running' : 'Pending'}
                   </span>
                 </div>
 
-                {/* Step 2: Draft Outreach */}
                 <div className={`run-step-item ${fullRunStep > 1 ? 'done' : fullRunStep === 1 ? 'active' : 'pending'}`}>
                   <div className="step-label-sec">
-                    <div className="step-icon-status">
-                      {fullRunStep > 1 ? "✓" : "✉️"}
-                    </div>
+                    <div className="step-icon-status">{fullRunStep > 1 ? '✓' : '✉️'}</div>
                     <span className="step-name">Draft Personalized Fluff-Free Email</span>
                   </div>
                   <span className={`step-meta-status ${fullRunStep > 1 ? 'done' : fullRunStep === 1 ? 'active' : 'pending'}`}>
-                    {fullRunStep > 1 ? "Completed" : fullRunStep === 1 ? "Running" : "Pending"}
+                    {fullRunStep > 1 ? 'Completed' : fullRunStep === 1 ? 'Running' : 'Pending'}
                   </span>
                 </div>
 
-                {/* Step 3: Notion CRM Sync */}
                 <div className={`run-step-item ${fullRunStep > 2 ? 'done' : fullRunStep === 2 ? 'active' : 'pending'}`}>
                   <div className="step-label-sec">
-                    <div className="step-icon-status">
-                      {fullRunStep > 2 ? "✓" : "📁"}
-                    </div>
+                    <div className="step-icon-status">{fullRunStep > 2 ? '✓' : '📁'}</div>
                     <span className="step-name">Log Lead & Status update in Notion CRM</span>
                   </div>
                   <span className={`step-meta-status ${fullRunStep > 2 ? 'done' : fullRunStep === 2 ? 'active' : 'pending'}`}>
-                    {fullRunStep > 2 ? "Completed" : fullRunStep === 2 ? "Running" : "Pending"}
+                    {fullRunStep > 2 ? 'Completed' : fullRunStep === 2 ? 'Running' : 'Pending'}
                   </span>
                 </div>
 
-                {/* Step 4: Zoom schedule */}
                 <div className={`run-step-item ${fullRunStep > 3 ? 'done' : fullRunStep === 3 ? 'active' : 'pending'}`}>
                   <div className="step-label-sec">
-                    <div className="step-icon-status">
-                      {fullRunStep > 3 ? "✓" : "📅"}
-                    </div>
+                    <div className="step-icon-status">{fullRunStep > 3 ? '✓' : '📅'}</div>
                     <span className="step-name">Schedule Zoom Demo Calendar Reminder</span>
                   </div>
                   <span className={`step-meta-status ${fullRunStep > 3 ? 'done' : fullRunStep === 3 ? 'active' : 'pending'}`}>
-                    {fullRunStep > 3 ? "Completed" : fullRunStep === 3 ? "Running" : "Pending"}
+                    {fullRunStep > 3 ? 'Completed' : fullRunStep === 3 ? 'Running' : 'Pending'}
                   </span>
                 </div>
               </div>
 
-              {/* Final Next Action Display Panel (Rule 5) */}
+              {fullRunLogs.length > 0 && (
+                <div className="run-logs-panel">
+                  <h4>Automation Log</h4>
+                  <div className="run-logs-feed">
+                    {fullRunLogs.map((log, index) => (
+                      <div key={index} className="run-log-line">{log}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {fullRunStep === 5 && (
                 <div className="run-final-action">
                   <h4>Next Suggested Action (Rule 5)</h4>
-                  <p>
-                    {getNextAction(activeFullRunProspect, 2)}
-                  </p>
+                  <p>{getNextAction(activeFullRunProspect, 5)}</p>
                 </div>
               )}
 
               <div className="run-modal-footer">
-                <button 
+                <button
                   className="btn-card primary"
                   disabled={fullRunStep < 5}
                   onClick={closeFullRunOverlay}
                 >
-                  {fullRunStep < 5 ? "Executing Automation..." : "Review Outlook Draft"}
+                  {fullRunStep < 5 ? 'Executing Automation...' : 'Review Outlook Draft'}
                 </button>
               </div>
             </div>

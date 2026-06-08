@@ -1,43 +1,58 @@
-import React from 'react';
-import { 
-  FolderMinus, 
-  Send, 
-  Clock, 
-  MessageSquare, 
-  Calendar, 
-  FileCheck, 
+import {
+  FolderMinus,
+  Send,
+  Clock,
+  MessageSquare,
+  Calendar,
+  FileCheck,
   Archive,
   ArrowRight,
-  TrendingUp
+  TrendingUp,
 } from 'lucide-react';
 import { getNextAction } from '../data';
+import { dispatchWebhook } from '../webhooks';
 
 const STAGES = [
-  { id: 1, name: "Not contacted", icon: FolderMinus, colorClass: "col-1" },
-  { id: 2, name: "First email sent", icon: Send, colorClass: "col-2" },
-  { id: 3, name: "Follow-up in progress", icon: Clock, colorClass: "col-3" },
-  { id: 4, name: "Replied", icon: MessageSquare, colorClass: "col-4" },
-  { id: 5, name: "Call booked", icon: Calendar, colorClass: "col-5" },
-  { id: 6, name: "Proposal sent", icon: FileCheck, colorClass: "col-6" },
-  { id: 7, name: "Closed / Not a fit", icon: Archive, colorClass: "col-7" },
+  { id: 1, name: 'Not contacted', icon: FolderMinus, colorClass: 'col-1' },
+  { id: 2, name: 'First email sent', icon: Send, colorClass: 'col-2' },
+  { id: 3, name: 'Follow-up in progress', icon: Clock, colorClass: 'col-3' },
+  { id: 4, name: 'Replied', icon: MessageSquare, colorClass: 'col-4' },
+  { id: 5, name: 'Call booked', icon: Calendar, colorClass: 'col-5' },
+  { id: 6, name: 'Proposal sent', icon: FileCheck, colorClass: 'col-6' },
+  { id: 7, name: 'Closed / Not a fit', icon: Archive, colorClass: 'col-7' },
 ];
 
 export default function PipelineNotion({ prospects, setProspects, setActiveTab }) {
-  
-  const moveProspect = (id, nextStage) => {
+  const moveProspect = async (id, nextStage) => {
+    const prospect = prospects.find(p => p.id === id);
+    if (!prospect) return;
+
     setProspects(prev => prev.map(p => p.id === id ? { ...p, status: nextStage } : p));
+
+    const stageName = STAGES.find(s => s.id === nextStage)?.name || 'Unknown';
+    await dispatchWebhook('leadExport', {
+      event: 'pipeline_stage_update',
+      data: {
+        id: prospect.id,
+        name: prospect.name,
+        email: prospect.email,
+        company: prospect.company,
+        country: prospect.country,
+        previousStatus: prospect.status,
+        status: nextStage,
+        stageName,
+      },
+    });
   };
 
-  const getStageProspects = (stageId) => {
-    return prospects.filter(p => p.status === stageId);
-  };
+  const getStageProspects = (stageId) => prospects.filter(p => p.status === stageId);
 
   const handleActionClick = (prospect) => {
-    if (prospect.status === 1) { // Not contacted
+    if (prospect.status === 1) {
       setActiveTab('apollo');
-    } else if (prospect.status === 2 || prospect.status === 3) { // Drafts review
+    } else if (prospect.status === 2 || prospect.status === 3) {
       setActiveTab('outlook');
-    } else if (prospect.status === 4) { // Replied
+    } else if (prospect.status === 4 || prospect.status === 5) {
       setActiveTab('zoom');
     }
   };
@@ -76,29 +91,32 @@ export default function PipelineNotion({ prospects, setProspects, setActiveTab }
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1, minHeight: '300px' }}>
                   {stageLeads.map(p => (
-                    <div 
-                      key={p.id} 
+                    <div
+                      key={p.id}
                       className={`pipeline-card ${p.zoomMeeting || p.outreach ? 'active-run-card' : ''}`}
+                      onClick={() => handleActionClick(p)}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                         <div className="pipeline-card-name">{p.name}</div>
-                        <span className={`badge-country ${p.country.toLowerCase()}`} style={{ fontSize: '0.55rem', padding: '1px 5px' }}>
+                        <span className={`badge-country ${p.country.toLowerCase().replace(' ', '-')}`} style={{ fontSize: '0.55rem', padding: '1px 5px' }}>
                           {p.country}
                         </span>
                       </div>
                       <div className="pipeline-card-company">{p.company}</div>
 
-                      {/* Next Action Box */}
                       <div style={{ background: 'rgba(0,0,0,0.15)', borderRadius: '4px', padding: '6px 8px', marginTop: '10px', fontSize: '0.65rem', color: 'var(--text-muted)', borderLeft: '2px solid var(--primary)' }}>
-                        <span style={{ color: 'var(--primary)', fontWeight: '700' }}>NEXT:</span> {getNextAction(p, p.status).replace("Next Action: ", "")}
+                        <span style={{ color: 'var(--primary)', fontWeight: '700' }}>NEXT:</span> {getNextAction(p, p.status).replace('Next Action: ', '')}
                       </div>
 
                       <div className="pipeline-card-meta">
                         <span className="pipeline-card-country">{p.role}</span>
                         {stage.id < 7 ? (
-                          <button 
+                          <button
                             className="pipeline-card-action-btn"
-                            onClick={() => moveProspect(p.id, stage.id + 1)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              moveProspect(p.id, stage.id + 1);
+                            }}
                             title="Move to next stage"
                           >
                             <span>Move</span>
